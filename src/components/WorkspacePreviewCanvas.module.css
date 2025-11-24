@@ -1,0 +1,9 @@
+.canvas {
+  max-width: 100%;
+  max-height: calc(100vh - 200px);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  cursor: crosshair;
+  user-select: none;
+  box-shadow: var(--shadow-card);
+}

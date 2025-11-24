@@ -1,0 +1,421 @@
+<Project>
+  <Metadata>
+    <Name>BleachStencilDXF</Name>
+    <Goal>
+      Build a browser-based tool that takes a user image, converts it into a single-color bleach stencil pattern,
+      and exports a DXF file where all cut regions respect minimum feature sizes and produce a mechanically connected mesh.
+    </Goal>
+    <KeyConstraints>
+      <Constraint>All heavy computation must run on the user's machine (client-side, no remote processing).</Constraint>
+      <Constraint>Output is a DXF file suitable for laser cutting or CNC plotting.</Constraint>
+      <Constraint>The stencil must remain a single connected piece of material (no floating islands of material).</Constraint>
+      <Constraint>The user can control print size, crop region, aspect ratio, minimum hole size, and minimum material thickness between holes.</Constraint>
+      <Constraint>The user can specify material + laser/cutter settings, which are stored/used as metadata and for UI guidance.</Constraint>
+    </KeyConstraints>
+    <Assumptions>
+      <Assumption>Users have modern browsers supporting WebAssembly, Web Workers, and Canvas.</Assumption>
+      <Assumption>Users understand their own cutter’s parameters; the app does not validate safety, only records settings.</Assumption>
+      <Assumption>Target cutting devices understand standard DXF (e.g., R12/R14) with basic LINE, POLYLINE, and CIRCLE entities.</Assumption>
+    </Assumptions>
+  </Metadata>
+
+  <Architecture>
+    <Type>PureClientSideWebApp</Type>
+    <Frontend>
+      <Framework>React</Framework>
+      <Language>TypeScript</Language>
+      <BuildTool>Vite</BuildTool>
+      <Styling>TailwindCSS</Styling>
+    </Frontend>
+    <Processing>
+      <Execution>All image processing, thresholding, dithering, vectorization, mesh-checking, and DXF generation run client-side.</Execution>
+      <Technologies>
+        <Canvas>HTML5 Canvas for raster operations (preview, resampling, cropping).</Canvas>
+        <WebWorkers>Web Workers used for CPU-heavy steps (dithering, vectorization, connectivity checks).</WebWorkers>
+        <WASMOptional>Optional WebAssembly modules (e.g., OpenCV.js or custom) for performance; must gracefully fall back to pure TypeScript if unavailable.</WASMOptional>
+      </Technologies>
+    </Processing>
+    <Backend>
+      <Type>NoneRequiredForCoreFeatures</Type>
+      <Notes>
+        No server-side computation is required. Deployment can be static (GitHub Pages, Netlify, etc.).
+        If a backend is added later (analytics, auth), it must not be required for core DXF generation.
+      </Notes>
+    </Backend>
+  </Architecture>
+
+  <UserStories>
+    <Story id="US1">
+      <As>Creator</As>
+      <IWant>to upload an image from my computer</IWant>
+      <SoThat>I can turn it into a bleach stencil DXF for laser cutting.</SoThat>
+    </Story>
+    <Story id="US2">
+      <As>Creator</As>
+      <IWant>to crop my image and set a target aspect ratio</IWant>
+      <SoThat>the stencil matches the area of a shirt or material I intend to bleach.</SoThat>
+    </Story>
+    <Story id="US3">
+      <As>Creator</As>
+      <IWant>to set physical dimensions of the print (width and height in mm/cm)</IWant>
+      <SoThat>the resulting DXF is correctly scaled for my cutter.</SoThat>
+    </Story>
+    <Story id="US4">
+      <As>Creator</As>
+      <IWant>to set the minimum hole size and minimum uncut material thickness</IWant>
+      <SoThat>the stencil does not have fragile bridges or impossible tiny cuts.</SoThat>
+    </Story>
+    <Story id="US5">
+      <As>Creator</As>
+      <IWant>to choose a dithering/halftone style (e.g., grid of circles / squares / hatch)</IWant>
+      <SoThat>I can simulate shading with a single bleach color.</SoThat>
+    </Story>
+    <Story id="US6">
+      <As>Creator</As>
+      <IWant>the app to enforce connectivity of the stencil</IWant>
+      <SoThat>no “floating islands” of material detach or break off.</SoThat>
+    </Story>
+    <Story id="US7">
+      <As>Creator</As>
+      <IWant>to input the material and cutting parameters</IWant>
+      <SoThat>the DXF and download screen include human-readable hints for my laser cutter settings.</SoThat>
+    </Story>
+    <Story id="US8">
+      <As>Creator</As>
+      <IWant>to preview the stencil before exporting</IWant>
+      <SoThat>I can visually check holes, density, and connectivity.</SoThat>
+    </Story>
+  </UserStories>
+
+  <DataModel>
+    <Entities>
+      <ImageState>
+        <Fields>
+          <Field name="originalImageBlob" type="Blob">User-uploaded image file.</Field>
+          <Field name="originalWidthPx" type="number" />
+          <Field name="originalHeightPx" type="number" />
+          <Field name="cropRegion" type="object">
+            <SubField name="x" type="number" />
+            <SubField name="y" type="number" />
+            <SubField name="width" type="number" />
+            <SubField name="height" type="number" />
+          </Field>
+          <Field name="aspectRatio" type="number">Width / Height for the working canvas; may be locked or flexible.</Field>
+        </Fields>
+      </ImageState>
+
+      <PhysicalSettings>
+        <Fields>
+          <Field name="targetWidthMM" type="number" />
+          <Field name="targetHeightMM" type="number" />
+          <Field name="minHoleSizeMM" type="number">Minimum diameter/side length for any cut opening.</Field>
+          <Field name="minMaterialThicknessMM" type="number">Minimum uncut material thickness between holes and between holes and border.</Field>
+        </Fields>
+      </PhysicalSettings>
+
+      <MaterialProfile>
+        <Fields>
+          <Field name="id" type="string" />
+          <Field name="name" type="string">e.g. "Mylar 0.2mm", "Cardboard 2mm".</Field>
+          <Field name="thicknessMM" type="number" />
+          <Field name="machineType" type="string">User-entered free text (“40W CO2 laser”, “CNC”, etc.).</Field>
+          <Field name="recommendedPowerPercent" type="number" />
+          <Field name="recommendedSpeedMMs" type="number" />
+          <Field name="passes" type="number">Number of passes to cut.</Field>
+        </Fields>
+      </MaterialProfile>
+
+      <HalftoneSettings>
+        <Fields>
+          <Field name="mode" type="enum">
+            <AllowedValues>
+              <Value>gridCircles</Value>
+              <Value>gridSquares</Value>
+              <Value>dotHalftone</Value>
+              <Value>customPatternFuture</Value>
+            </AllowedValues>
+          </Field>
+          <Field name="gridResolution" type="number">
+            Number of cells across the width (controls level of detail; e.g., 100–400).
+          </Field>
+          <Field name="gammaCorrection" type="number">
+            Optional gamma to adjust perceived brightness mapping (e.g., 1.0 = linear, 2.2 = gamma corrected).
+          </Field>
+          <Field name="invert" type="boolean">
+            If true, invert the interpretation so bright image areas result in more material instead of more holes.
+          </Field>
+        </Fields>
+      </HalftoneSettings>
+
+      <RasterProcessingState>
+        <Fields>
+          <Field name="grayscaleBuffer" type="Uint8ClampedArray">Single-channel grayscale image.</Field>
+          <Field name="normalizedBrightness" type="Float32Array">Optional normalized brightness [0,1].</Field>
+          <Field name="binaryMask" type="Uint8ClampedArray">
+            0 = uncut material, 255 = hole to be cut. This is the final raster representation before vectorization.
+          </Field>
+        </Fields>
+      </RasterProcessingState>
+
+      <VectorStencil>
+        <Fields>
+          <Field name="holes" type="Array">
+            <Description>Each hole is represented by polygon or circle parameters in physical units.</Description>
+          </Field>
+          <Field name="outerFrame" type="Polygon">
+            Outer boundary of the stencil in physical coordinates (mm).
+          </Field>
+          <Field name="bridges" type="Array">
+            Structural connectors added to enforce connectivity or minimum material thickness.
+          </Field>
+        </Fields>
+      </VectorStencil>
+    </Entities>
+  </DataModel>
+
+  <ImageProcessingPipeline>
+    <Step id="1-LoadImage">
+      <Input>Image file from user (png, jpg, etc.).</Input>
+      <Process>
+        Load image into HTML Canvas.
+        Extract pixel data. Do not upload to any server.
+      </Process>
+      <Output>Raw RGBA data + dimensions.</Output>
+    </Step>
+
+    <Step id="2-CropAndResample">
+      <Input>Raw RGBA data, cropRegion, aspectRatio, targetWidthMM, targetHeightMM.</Input>
+      <Process>
+        <SubStep>Allow the user to interactively set crop box on a preview canvas.</SubStep>
+        <SubStep>When aspect ratio is locked, enforce cropRegion.width / cropRegion.height = target aspect ratio.</SubStep>
+        <SubStep>Resample the cropped region to an internal working resolution based on target physical size and a DPI factor.</SubStep>
+        <SubStep>
+          Compute pixelsPerMM = chosenResolution (e.g., 5–10 pixels/mm, configurable or derived).
+          internalWidthPx = round(targetWidthMM * pixelsPerMM)
+          internalHeightPx = round(targetHeightMM * pixelsPerMM)
+        </SubStep>
+      </Process>
+      <Output>Resampled RGBA or grayscale buffer with known mapping from pixels to mm.</Output>
+    </Step>
+
+    <Step id="3-GrayscaleAndPreprocessing">
+      <Input>Resampled RGBA buffer.</Input>
+      <Process>
+        <SubStep>Convert to grayscale: gray = 0.299*r + 0.587*g + 0.114*b.</SubStep>
+        <SubStep>Optional: apply contrast/brightness adjustment sliders.</SubStep>
+        <SubStep>Optional: apply slight Gaussian blur (user toggle) to smooth noise before halftoning.</SubStep>
+      </Process>
+      <Output>Grayscale buffer.</Output>
+    </Step>
+
+    <Step id="4-HalftoneMapping">
+      <Input>Grayscale buffer, HalftoneSettings, PhysicalSettings (minHoleSizeMM, minMaterialThicknessMM).</Input>
+      <Process>
+        <SubStep>Normalize grayscale to [0,1] brightness.</SubStep>
+        <SubStep>
+          For each cell in a grid defined by HalftoneSettings.gridResolution:
+          <Details>
+            <Item>Map cell brightness to a desired hole area fraction.</Item>
+            <Item>Convert hole area fraction to hole radius/side-length but clamp to [0, maxHoleSize] where maxHoleSize is derived from available cell size minus required material margins.</Item>
+            <Item>Ensure:
+              cellSizeMM = targetWidthMM / gridResolution
+              holeSizeMM &lt;= cellSizeMM - 2 * minMaterialThicknessMM
+            </Item>
+          </Details>
+        </SubStep>
+        <SubStep>
+          Generate a binaryMask at pixel level:
+          <Details>
+            <Item>For each cell, rasterize the hole shape (circle or square) into the binaryMask.</Item>
+            <Item>Inside the hole → binaryMask = 255 (cut).</Item>
+            <Item>Outside the hole → binaryMask = 0 (material).</Item>
+          </Details>
+        </SubStep>
+        <SubStep>
+          Ensure that pixels near the outer stencil border respect minMaterialThicknessMM; do not generate holes that break this margin.
+        </SubStep>
+      </Process>
+      <Output>Binary mask where white = cut (hole) and black = material.</Output>
+    </Step>
+
+    <Step id="5-ConnectivityAndMeshChecks">
+      <Input>Binary mask, PhysicalSettings.</Input>
+      <Process>
+        <SubStep>
+          Interpret "material regions" as the graph of connected pixels where binaryMask == 0.
+          Determine connected components via flood fill/union-find.
+        </SubStep>
+        <SubStep>
+          Enforce:
+          <Rule>All material pixels must be part of a single connected component when mapped to physical space.</Rule>
+        </SubStep>
+        <SubStep>
+          If multiple material components exist:
+          <ResolutionApproach>
+            <Item>Add narrow bridges of material between components, with width >= minMaterialThicknessMM.</Item>
+            <Item>Place bridges along shortest paths between components, avoiding existing holes.</Item>
+            <Item>Modify binaryMask accordingly (convert some cut pixels back to material along the bridge corridor).</Item>
+          </ResolutionApproach>
+        </SubStep>
+        <SubStep>
+          Optionally warn user if too many bridges are required, or if design is structurally weak (excessive thin areas).
+        </SubStep>
+      </Process>
+      <Output>Connectivity-safe binary mask.</Output>
+    </Step>
+
+    <Step id="6-Vectorization">
+      <Input>Connectivity-safe binary mask, PhysicalSettings.</Input>
+      <Process>
+        <SubStep>
+          Trace contours of cut regions (binaryMask == 255) using a marching squares or similar algorithm.
+        </SubStep>
+        <SubStep>
+          Simplify polygons using a tolerance related to minHoleSizeMM / 10 (e.g., to avoid overly dense points).
+        </SubStep>
+        <SubStep>
+          Convert pixel coordinates to physical coordinates:
+          xMM = xPx / pixelsPerMM
+          yMM = yPx / pixelsPerMM
+        </SubStep>
+      </Process>
+      <Output>VectorStencil representation with polygons/circles in mm units.</Output>
+    </Step>
+
+    <Step id="7-DXFGeneration">
+      <Input>VectorStencil, MaterialProfile, PhysicalSettings.</Input>
+      <Process>
+        <SubStep>Create DXF document with units in mm.</SubStep>
+        <SubStep>
+          For each hole:
+          <Item>Emit as closed POLYLINE or LWPOLYLINE; if circular and recognized, may emit as CIRCLE.</Item>
+        </SubStep>
+        <SubStep>Emit outer frame polygon on its own layer.</SubStep>
+        <SubStep>Optionally emit bridges on a distinct layer "BRIDGES" for debugging.</SubStep>
+        <SubStep>
+          Embed metadata in:
+          <Item>DXF HEADER or comments: material name, thickness, speed, power, passes.</Item>
+          <Item>Optional text entity at an unused corner, containing human-readable cutting instructions.</Item>
+        </SubStep>
+      </Process>
+      <Output>DXF file as downloadable blob.</Output>
+    </Step>
+  </ImageProcessingPipeline>
+
+  <UIFlow>
+    <Screen id="UploadScreen">
+      <Purpose>Allow user to upload an image and see an initial preview.</Purpose>
+      <Components>
+        <Component>FileUploadButton</Component>
+        <Component>ImagePreviewCanvas</Component>
+        <Component>NextStepButton</Component>
+      </Components>
+    </Screen>
+
+    <Screen id="CropAndSizeScreen">
+      <Purpose>Set crop region, aspect ratio, and physical print size.</Purpose>
+      <Components>
+        <Component>InteractiveCropOverlay>drag-resize, move, and aspect ratio lock toggle</Component>
+        <Component>AspectRatioInput>width:height numeric or presets</Component>
+        <Component>PhysicalSizeInputs>widthMM, heightMM</Component>
+        <Component>LivePreviewCanvas>shows effect of crop and size</Component>
+      </Components>
+    </Screen>
+
+    <Screen id="HalftoneSettingsScreen">
+      <Purpose>Control visual style and feature size constraints.</Purpose>
+      <Components>
+        <Component>MinHoleSizeInputMM</Component>
+        <Component>MinMaterialThicknessInputMM</Component>
+        <Component>HalftoneModeSelector>gridCircles, gridSquares, dotHalftone</Component>
+        <Component>GridResolutionSlider>controls number of cells</Component>
+        <Component>GammaSlider>brightness mapping</Component>
+        <Component>InvertToggle></Component>
+        <Component>PreviewButton>regenerates preview binary mask and halftone pattern</Component>
+        <Component>PreviewCanvas>shows grayscale, binary mask, and/or overlaid halftone</Component>
+      </Components>
+    </Screen>
+
+    <Screen id="MaterialSettingsScreen">
+      <Purpose>Let user input material and cutter parameters.</Purpose>
+      <Components>
+        <Component>MaterialNameInput></Component>
+        <Component>ThicknessMMInput></Component>
+        <Component>MachineTypeInput></Component>
+        <Component>PowerPercentInput></Component>
+        <Component>SpeedMMsInput></Component>
+        <Component>PassesInput></Component>
+      </Components>
+    </Screen>
+
+    <Screen id="PreviewAndExportScreen">
+      <Purpose>Show final stencil preview, connectivity warnings, and export DXF.</Purpose>
+      <Components>
+        <Component>StencilPreviewCanvas>render vector stencil in 2D</Component>
+        <Component>ConnectivityStatusIndicator>OK / warnings</Component>
+        <Component>StatsPanel>
+          <Item>Number of holes</Item>
+          <Item>Smallest hole size</Item>
+          <Item>Minimum material thickness observed</Item>
+        </Component>
+        <Component>BackButton>to adjust settings</Component>
+        <Component>ExportDXFButton>triggers DXF download</Component>
+      </Components>
+    </Screen>
+  </UIFlow>
+
+  <NonFunctionalRequirements>
+    <Performance>
+      <Requirement>Handle images up to ~3000x3000 px gracefully; if larger, downscale with a clear user warning.</Requirement>
+      <Requirement>Perform CPU-heavy operations in Web Workers to keep the UI responsive.</Requirement>
+    </Performance>
+    <Privacy>
+      <Requirement>No uploaded images or settings are sent to any server during core operation.</Requirement>
+      <Requirement>All computation runs locally in the browser.</Requirement>
+    </Privacy>
+    <Reliability>
+      <Requirement>Handle invalid inputs and extreme parameter combinations with clear error messages.</Requirement>
+    </Reliability>
+  </NonFunctionalRequirements>
+
+  <ImplementationNotesForAI>
+    <General>
+      <Note>
+        The coding AI must avoid fabricating libraries or APIs. Prefer well-known, documented JS libraries for DXF writing
+        (e.g., a commonly used "dxf-writer" style library). If none is available in the environment, implement a minimal DXF
+        writer that supports LINE, LWPOLYLINE, and CIRCLE for R12/R14 format.
+      </Note>
+      <Note>
+        All numeric conversions between px and mm must be explicit and grouped into utility functions, with clear JSDoc comments.
+      </Note>
+      <Note>
+        Complex operations (connectivity analysis, marching squares) should be split into small, testable modules with unit tests if possible.
+      </Note>
+    </General>
+    <ConnectivityAlgorithm>
+      <Note>
+        Interpret the binary mask as:
+        0 = material, 255 = hole. Use BFS/DFS or union-find to discover connected components in the material.
+        If more than one component exists, determine shortest paths between components in pixel space and create bridges
+        by setting those pixels back to material (0) along paths at least minMaterialThicknessMM wide.
+        Re-run connectivity check until only one material component remains or a maximum number of iterations is reached.
+      </Note>
+    </ConnectivityAlgorithm>
+    <HalftoneAlgorithm>
+      <Note>
+        For each grid cell, compute mean brightness and map brightness to hole size:
+        holeDiameterMM = f(brightness) clamped to [0, maxHoleDiameterMM], where maxHoleDiameterMM is compatible with
+        cellSizeMM and minMaterialThicknessMM.
+      </Note>
+      <Note>
+        Use simple, deterministic algorithms first (no need for stochastic dithering) to keep output predictable and reproducible.
+      </Note>
+    </HalftoneAlgorithm>
+    <DXFExport>
+      <Note>
+        Verify scaling by embedding a small “test square” of known size (e.g., 10x10 mm) on a separate layer as an optional debug feature,
+        which can be disabled in production builds.
+      </Note>
+    </DXFExport>
+  </ImplementationNotesForAI>
+</Project>

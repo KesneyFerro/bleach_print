@@ -1,0 +1,421 @@
+<UIRequirements>
+  <Metadata>
+    <FileName>ui_requirements_bleach_stencil_dxf.xml</FileName>
+    <RelatedProjectFile>BleachStencilDXF_project.xml</RelatedProjectFile>
+    <Purpose>
+      Define detailed UI and UX requirements for the web-based bleach stencil DXF generator so that
+      the interface is intuitive, responsive, and visually sleek across all devices, using React + TypeScript
+      with CSS Modules only (no external CSS frameworks or UI libraries).
+    </Purpose>
+  </Metadata>
+
+  <GlobalUIPrinciples>
+    <DesignLanguage>
+      <StyleKeywords>minimal, clean, high-contrast, tool-like, calm</StyleKeywords>
+      <Colors>
+        <Primary>#111827</Primary>
+        <Secondary>#1F2933</Secondary>
+        <Accent>#3B82F6</Accent>
+        <AccentSoft>#E5F0FF</AccentSoft>
+        <Border>#D1D5DB</Border>
+        <Background>#F9FAFB</Background>
+        <TextPrimary>#111827</TextPrimary>
+        <TextSecondary>#4B5563</TextSecondary>
+        <Danger>#DC2626</Danger>
+        <Warning>#F97316</Warning>
+        <Success>#16A34A</Success>
+      </Colors>
+      <Typography>
+        <BaseFont>"system font stack" (e.g., -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif)</BaseFont>
+        <BaseFontSize>16px</BaseFontSize>
+        <Hierarchy>
+          <H1>24–28px, semi-bold</H1>
+          <H2>20–22px, semi-bold</H2>
+          <H3>18–20px, medium</H3>
+          <Body>14–16px, regular</Body>
+          <Label>12–14px, medium, uppercase or letter-spaced</Label>
+        </Hierarchy>
+      </Typography>
+      <Shapes>
+        <CornerRadius>6px</CornerRadius>
+        <InputsRadius>6px</InputsRadius>
+        <ButtonRadius>6px</ButtonRadius>
+      </Shapes>
+      <Elevation>
+        <CardShadow>subtle: 0 4px 10px rgba(0, 0, 0, 0.04)</CardShadow>
+        <HoverShadow>0 6px 18px rgba(0, 0, 0, 0.08)</HoverShadow>
+      </Elevation>
+    </DesignLanguage>
+
+    <Interaction>
+      <Feedback>
+        <Requirement>Every user action that triggers processing (upload, regenerate, export) must show immediate visual feedback (button state, loading indicator, or toast-like message).</Requirement>
+        <Requirement>Disabled buttons must look clearly disabled: reduced opacity and cursor:not-allowed.</Requirement>
+      </Feedback>
+      <HoverFocus>
+        <Requirement>Interactive elements (buttons, sliders, inputs) must have clear hover styles (slightly darker background or underline) and visible focus outlines for keyboard navigation.</Requirement>
+      </HoverFocus>
+      <Accessibility>
+        <Requirement>Text and UI elements must meet at least WCAG AA contrast.</Requirement>
+        <Requirement>Form controls must be keyboard focusable and operable (tab, space, enter).</Requirement>
+        <Requirement>Use aria-labels and aria-describedby where labels are not explicit.</Requirement>
+      </Accessibility>
+    </Interaction>
+
+    <Layout>
+      <Structure>
+        <Requirement>Use a simple layout: header (app title), main content area, optional footer.</Requirement>
+        <Requirement>On large screens, prefer a multi-column layout (navigation/steps on the left, main panel on the right).</Requirement>
+        <Requirement>On small screens, collapse to a stacked layout with step navigation on top as a horizontal scrollable or dropdown.</Requirement>
+      </Structure>
+      <Spacing>
+        <Requirement>Use consistent spacing scale (e.g., 4/8/12/16/24px). No element should be flush against edges.</Requirement>
+      </Spacing>
+    </Layout>
+
+    <CSSModules>
+      <Requirement>Each React component must have its own dedicated .module.css file.</Requirement>
+      <Requirement>Class names should be semantic (e.g., container, header, controlRow) and not global.</Requirement>
+      <Requirement>No global CSS resets beyond a minimal base; any global styles must be isolated in a single base stylesheet and kept minimal.</Requirement>
+      <Requirement>No external CSS frameworks (no Tailwind, Bootstrap, etc.).</Requirement>
+    </CSSModules>
+  </GlobalUIPrinciples>
+
+  <Responsiveness>
+    <Breakpoints>
+      <Breakpoint name="mobile">0–599px</Breakpoint>
+      <Breakpoint name="tablet">600–1023px</Breakpoint>
+      <Breakpoint name="desktop">1024px and up</Breakpoint>
+    </Breakpoints>
+    <Patterns>
+      <Mobile>
+        <Requirement>Use a single-column layout with collapsible sections.</Requirement>
+        <Requirement>Bottom spacing for large touch targets (min height of buttons: 40px).</Requirement>
+      </Mobile>
+      <Tablet>
+        <Requirement>Two-column layout where possible: controls on one side, preview on the other.</Requirement>
+      </Tablet>
+      <Desktop>
+        <Requirement>Use full-width layout with a stable left-hand step navigation and right-hand content area.</Requirement>
+      </Desktop>
+    </Patterns>
+  </Responsiveness>
+
+  <Navigation>
+    <StepFlow>
+      <Steps>
+        <Step id="upload">Upload</Step>
+        <Step id="crop">Crop &amp; Workspace</Step>
+        <Step id="halftone">Halftone &amp; Features</Step>
+        <Step id="material">Material &amp; Cutter</Step>
+        <Step id="preview">Preview &amp; Export</Step>
+      </Steps>
+      <UIRepresentation>
+        <Desktop>Vertical stepper in a left sidebar with labels and icons (numbered circles or simple dots).</Desktop>
+        <Mobile>Top horizontal step bar; each step is a pill-like button that scrolls horizontally if needed.</Mobile>
+      </UIRepresentation>
+      <Behavior>
+        <Requirement>Always highlight the current step.</Requirement>
+        <Requirement>Allow going back to previous steps without losing state (unless user explicitly resets).</Requirement>
+      </Behavior>
+    </StepFlow>
+  </Navigation>
+
+  <Screens>
+    <!-- 1. Upload Screen -->
+    <Screen id="upload">
+      <Purpose>Let the user select and load an image with clear feedback.</Purpose>
+      <Layout>
+        <Container>Centered card with title, description, and file drop area.</Container>
+      </Layout>
+      <Components>
+        <Component name="UploadCard">
+          <Elements>
+            <Title>Upload an image</Title>
+            <Description>Support common formats (JPG, PNG). Image stays on your device.</Description>
+            <DropZone>
+              <Behavior>
+                <Requirement>Supports click-to-browse and drag-and-drop.</Requirement>
+                <Requirement>Show an icon (e.g., image placeholder) and short instructions.</Requirement>
+                <Requirement>When file is dragged over, highlight border and background.</Requirement>
+              </Behavior>
+              <Styling>
+                <Border>1px dashed border using Accent color.</Border>
+                <Background>Subtle tinted background (AccentSoft) on hover or drag-over.</Background>
+              </Styling>
+            </DropZone>
+            <FileInfoArea>
+              <Behavior>
+                <Requirement>When file is selected, show thumbnail, file name, resolution, and size.</Requirement>
+              </Behavior>
+            </FileInfoArea>
+            <ErrorArea>
+              <Behavior>
+                <Requirement>Show clear errors for unsupported formats or overly large images, styled in Danger color.</Requirement>
+              </Behavior>
+            </ErrorArea>
+            <PrimaryButton>Continue</PrimaryButton>
+          </Elements>
+          <Loading>
+            <Requirement>If image decoding or internal downscaling takes time, show a small spinner next to the "Continue" text or in a loading overlay with "Processing image..."</Requirement>
+          </Loading>
+        </Component>
+      </Components>
+    </Screen>
+
+    <!-- 2. Crop &amp; Workspace Screen -->
+    <Screen id="crop">
+      <Purpose>Provide a modern, intuitive cropping and workspace alignment experience.</Purpose>
+      <Layout>
+        <Desktop>
+          <Columns>
+            <Left width="65%">
+              <Element>ImageCropCanvas</Element>
+            </Left>
+            <Right width="35%">
+              <Element>WorkspaceControlsPanel</Element>
+            </Right>
+          </Columns>
+        </Desktop>
+        <Mobile>
+          <Stack>
+            <Element>ImageCropCanvas</Element>
+            <Element>WorkspaceControlsPanel</Element>
+          </Stack>
+        </Mobile>
+      </Layout>
+      <Components>
+        <Component name="ImageCropCanvas">
+          <Behavior>
+            <Requirement>Show the image with a draggable, resizable crop box.</Requirement>
+            <Requirement>Crop box must support corner and edge handles with visible hit targets.</Requirement>
+            <Requirement>Show a dim overlay outside crop region and visible border around the crop.</Requirement>
+            <Requirement>Provide optional grid overlays inside the crop box (rule-of-thirds lines).</Requirement>
+            <Requirement>When aspect ratio is locked, resizing must maintain ratio; show a small lock icon toggling locked/unlocked.</Requirement>
+          </Behavior>
+          <WorkspaceAlignment>
+            <Requirement>Overlay a semi-transparent rectangle representing the physical workspace (target laser cut size) behind or around the crop area.</Requirement>
+            <Requirement>Indicate if the current crop exceeds the workspace aspect ratio or size (e.g., subtle red guideline or label).</Requirement>
+            <Requirement>Show rulers or small measurement hints (e.g., "This region will be 200mm × 150mm").</Requirement>
+          </WorkspaceAlignment>
+        </Component>
+
+        <Component name="WorkspaceControlsPanel">
+          <Sections>
+            <Section title="Workspace Size">
+              <Fields>
+                <Field name="widthMM" type="number" label="Width (mm)" />
+                <Field name="heightMM" type="number" label="Height (mm)" />
+              </Fields>
+              <Behavior>
+                <Requirement>Changes to width/height should dynamically update the workspace overlay and aspect suggestions.</Requirement>
+              </Behavior>
+            </Section>
+            <Section title="Aspect Ratio">
+              <Controls>
+                <Control type="textInput" label="Custom ratio (W:H)" />
+                <Control type="presetButtons">
+                  <Preset>1:1</Preset>
+                  <Preset>4:3</Preset>
+                  <Preset>3:2</Preset>
+                  <Preset>16:9</Preset>
+                </Control>
+                <Control type="lockToggle" label="Lock aspect ratio" />
+              </Controls>
+            </Section>
+            <Section title="Crop Actions">
+              <Buttons>
+                <Button type="secondary">Reset crop</Button>
+                <Button type="secondary">Fit to workspace</Button>
+              </Buttons>
+            </Section>
+          </Sections>
+        </Component>
+      </Components>
+      <UXNotes>
+        <Note>Make crop interactions feel similar to modern photo apps (e.g., Instagram, Figma, image editors): smooth dragging, snapping to edges, animated feedback.</Note>
+        <Note>Show subtle tooltips on hover for icon-only controls (e.g., lock aspect button).</Note>
+      </UXNotes>
+    </Screen>
+
+    <!-- 3. Halftone &amp; Features Screen -->
+    <Screen id="halftone">
+      <Purpose>Let the user control halftone style, minimum hole size, and minimum material thickness with a clear visual preview.</Purpose>
+      <Layout>
+        <Desktop>
+          <Columns>
+            <Left width="45%">
+              <Element>ControlsPanel</Element>
+            </Left>
+            <Right width="55%">
+              <Element>PreviewTabs</Element>
+            </Right>
+          </Columns>
+        </Desktop>
+        <Mobile>
+          <Stack>
+            <Element>ControlsPanel</Element>
+            <Element>PreviewTabs</Element>
+          </Stack>
+        </Mobile>
+      </Layout>
+      <Components>
+        <Component name="ControlsPanel">
+          <Sections>
+            <Section title="Feature Sizes">
+              <Fields>
+                <Field name="minHoleSizeMM" type="number" label="Minimum hole size (mm)" />
+                <Field name="minMaterialThicknessMM" type="number" label="Minimum material thickness (mm)" />
+              </Fields>
+              <Hints>
+                <Hint>Show small helper text: “These values help avoid fragile parts and tiny cuts.”</Hint>
+              </Hints>
+            </Section>
+            <Section title="Halftone Style">
+              <Controls>
+                <Control type="select" label="Style">
+                  <Option>Grid of circles</Option>
+                  <Option>Grid of squares</Option>
+                  <Option>Dot halftone</Option>
+                </Control>
+                <Control type="slider" label="Detail level (grid resolution)" min="low" max="high" />
+                <Control type="slider" label="Brightness curve (gamma)" />
+                <Control type="toggle" label="Invert pattern (light areas = more material)" />
+              </Controls>
+            </Section>
+            <Section title="Actions">
+              <Buttons>
+                <Button type="primary">Update preview</Button>
+              </Buttons>
+            </Section>
+          </Sections>
+        </Component>
+
+        <Component name="PreviewTabs">
+          <Tabs>
+            <Tab id="gray" label="Grayscale source" />
+            <Tab id="mask" label="Binary mask" />
+            <Tab id="stencil" label="Stencil approximation" />
+          </Tabs>
+          <Behavior>
+            <Requirement>When "Update preview" is clicked, show loading indicator overlay on the preview area.</Requirement>
+            <Requirement>Allow zoom and pan of preview canvases (simple +/- buttons and drag panning).</Requirement>
+            <Requirement>Indicate current zoom level.</Requirement>
+          </Behavior>
+        </Component>
+      </Components>
+    </Screen>
+
+    <!-- 4. Material &amp; Cutter Screen -->
+    <Screen id="material">
+      <Purpose>Capture material and cutter settings clearly as human-readable metadata.</Purpose>
+      <Layout>
+        <Container>Single-column form in a card, responsive width.</Container>
+      </Layout>
+      <Components>
+        <Component name="MaterialForm">
+          <Fields>
+            <Field name="materialName" type="text" label="Material name" placeholder="e.g., Mylar 0.2mm" />
+            <Field name="thicknessMM" type="number" label="Thickness (mm)" />
+            <Field name="machineType" type="text" label="Machine type" placeholder="e.g., 40W CO₂ laser" />
+            <Field name="powerPercent" type="number" label="Power (%)" />
+            <Field name="speedMMs" type="number" label="Speed (mm/s)" />
+            <Field name="passes" type="number" label="Passes" />
+          </Fields>
+          <UX>
+            <Requirement>Group related fields visually (power, speed, passes together).</Requirement>
+            <Requirement>Show inline validation for obviously invalid values (e.g., negative thickness).</Requirement>
+          </UX>
+        </Component>
+      </Components>
+    </Screen>
+
+    <!-- 5. Preview &amp; Export Screen -->
+    <Screen id="preview">
+      <Purpose>Give the user a final view of the stencil, stats, and a simple export control.</Purpose>
+      <Layout>
+        <Desktop>
+          <Columns>
+            <Left width="65%">
+              <Element>StencilPreviewCanvas</Element>
+            </Left>
+            <Right width="35%">
+              <Element>SummaryPanel</Element>
+            </Right>
+          </Columns>
+        </Desktop>
+        <Mobile>
+          <Stack>
+            <Element>StencilPreviewCanvas</Element>
+            <Element>SummaryPanel</Element>
+          </Stack>
+        </Mobile>
+      </Layout>
+      <Components>
+        <Component name="StencilPreviewCanvas">
+          <Behavior>
+            <Requirement>Render the vector stencil (outer frame + holes + optional bridges) in a clean, monochrome style.</Requirement>
+            <Requirement>Support zoom and panning similar to previous previews for consistency.</Requirement>
+            <Requirement>Optional overlay showing minimum thickness warnings (e.g., highlight in Warning color any area at or near minMaterialThicknessMM).</Requirement>
+          </Behavior>
+        </Component>
+
+        <Component name="SummaryPanel">
+          <Sections>
+            <Section title="Design summary">
+              <Items>
+                <Item>Total holes count</Item>
+                <Item>Smallest hole size observed</Item>
+                <Item>Minimum material thickness observed</Item>
+                <Item>Workspace size (mm × mm)</Item>
+              </Items>
+            </Section>
+            <Section title="Connectivity status">
+              <StatusIndicator>
+                <State>OK / Warnings</State>
+                <Message>Short explanation if warnings exist (e.g., “Several thin bridges close to the minimum thickness.”).</Message>
+              </StatusIndicator>
+            </Section>
+            <Section title="Export">
+              <Buttons>
+                <Button type="primary">Export DXF</Button>
+                <Button type="secondary">Back to settings</Button>
+              </Buttons>
+              <Loading>
+                <Requirement>When generating DXF, show an inline loading state: spinner + "Generating DXF…". Disable buttons during generation.</Requirement>
+              </Loading>
+            </Section>
+          </Sections>
+        </Component>
+      </Components>
+    </Screen>
+  </Screens>
+
+  <LoadingAndErrorHandling>
+    <LoadingStates>
+      <State id="imageProcessing">Visible while decoding &amp; resizing image.</State>
+      <State id="previewGeneration">Visible while regenerating halftone/binary mask.</State>
+      <State id="dxfExport">Visible while building DXF file.</State>
+    </LoadingStates>
+    <Indicators>
+      <Requirement>Loading indicators should be simple spinners or small overlay panels with text, not blocking entire page unless necessary.</Requirement>
+      <Requirement>Buttons that trigger long-running tasks must visually show they are busy (spinner inside button, text change).</Requirement>
+    </Indicators>
+    <Errors>
+      <Requirement>Errors must be shown near the related control and summarized with clear text, not just color.</Requirement>
+      <Requirement>Use Danger color for error messages and icons.</Requirement>
+    </Errors>
+  </LoadingAndErrorHandling>
+
+  <UXAdditional>
+    <Onboarding>
+      <Requirement>On first load, show a short, dismissible tooltip or banner at the top that summarizes the process in 3–4 steps (Upload → Crop → Halftone → Material → Export).</Requirement>
+    </Onboarding>
+    <Persistence>
+      <Requirement>Local state should persist during navigation between steps; optional: persist in localStorage with a “Reset project” button.</Requirement>
+    </Persistence>
+    <KeyboardShortcuts>
+      <Suggestion>Optional: allow arrow keys to nudge crop region and +/- to zoom previews.</Suggestion>
+    </KeyboardShortcuts>
+  </UXAdditional>
+</UIRequirements>

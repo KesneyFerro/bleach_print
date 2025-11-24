@@ -1,0 +1,24 @@
+.layout {
+  display: flex;
+  min-height: 100vh;
+  background-color: var(--color-background);
+}
+
+.layoutDesktop {
+  flex-direction: row;
+}
+
+.layoutMobile {
+  flex-direction: column;
+}
+
+.main {
+  flex: 1;
+  overflow-y: auto;
+}
+
+@media (max-width: 1023px) {
+  .layoutDesktop {
+    flex-direction: column;
+  }
+}

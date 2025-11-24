@@ -1,0 +1,527 @@
+<HalftonePALComputationalDescription version="1.0">
+  <Overview>
+    <Purpose>
+      Reproduce and extend the halftone techniques from the HalftonePAL Processing
+      project. The pipeline converts an input image into a set of points (circles)
+      and then into geometric patterns (dots, circles, lines, paths, graphs) that
+      can be rendered as raster images or exported as vector / coordinate data
+      (e.g., SVG, TXT). :contentReference[oaicite:0]{index=0}
+    </Purpose>
+    <HighLevelPipeline>
+      1. Load and normalize an input image.
+      2. Compute a scalar “darkness” value per pixel (e.g., luminance).
+      3. Generate a set of circles/points whose density and size encode darkness.
+      4. Transform this point set into a pattern (dots, paths, trees, diagrams…).
+      5. Optionally optimize the ordering of segments/points to reduce path length.
+      6. Apply appearance filters (size cutoff, line width, ink color).
+      7. Export as bitmap(s), SVG, and/or coordinate TXT. :contentReference[oaicite:1]{index=1}
+    </HighLevelPipeline>
+  </Overview>
+
+  <!-- ===================================================================== -->
+  <!-- INPUT AND PREPROCESSING                                              -->
+  <!-- ===================================================================== -->
+  <InputAndPreprocessing>
+    <SupportedFormats>
+      <Format>BMP</Format>
+      <Format>GIF</Format>
+      <Format>PNG</Format>
+      <Format>JPG</Format>
+      <Format>JPEG</Format>
+      <Format>TIF</Format>
+      <Format>TIFF</Format>
+    </SupportedFormats>
+    <Steps>
+      <Step id="load_image">
+        <Description>
+          Load the image into a 2D array of pixels. If using color, convert to a
+          single-channel intensity I(x, y), e.g. by standard luminance:
+          I = 0.2126 * R + 0.7152 * G + 0.0722 * B (normalized to [0, 1]).
+        </Description>
+      </Step>
+      <Step id="normalize_orientation">
+        <Description>
+          Optionally resize image so that a given DETAIL_LEVEL maps to an integer
+          number of smallest circles across the width (e.g. 50, 150, etc.). :contentReference[oaicite:2]{index=2}
+        </Description>
+      </Step>
+      <Step id="darkness_map">
+        <Description>
+          Define a “darkness” map D(x, y) where higher values correspond to darker
+          tone. For example, D = 1 - I if I is normalized intensity.
+        </Description>
+      </Step>
+      <Parameters>
+        <Parameter name="DETAIL_LEVEL" type="float" default="50">
+          <Meaning>
+            Approximate number of smallest circles that fit across image width.
+            Higher DETAIL_LEVEL means more circles/points (higher resolution). :contentReference[oaicite:3]{index=3}
+          </Meaning>
+        </Parameter>
+        <Parameter name="MAX_RADIUS" type="float" default="1.0">
+          <Meaning>
+            Relative size of largest circles with respect to smallest ones.
+          </Meaning>
+        </Parameter>
+      </Parameters>
+    </Steps>
+  </InputAndPreprocessing>
+
+  <!-- ===================================================================== -->
+  <!-- POINT ARRANGEMENT (POINT STYLES)                                     -->
+  <!-- ===================================================================== -->
+  <PointArrangement>
+    <Description>
+      Generate a set of circles (center + radius) whose spatial distribution and
+      radii encode the image darkness. Each method below produces a list of
+      primitives: (x, y, r). :contentReference[oaicite:4]{index=4}
+    </Description>
+
+    <Method id="circle_pack">
+      <Name>Circle Pack</Name>
+      <Purpose>
+        Approximate circle packing from top to bottom; denser circles in darker areas,
+        sparse in lighter areas. :contentReference[oaicite:5]{index=5}
+      </Purpose>
+      <Inputs>
+        <Input>D(x, y): darkness map</Input>
+        <Input>DETAIL_LEVEL, MAX_RADIUS</Input>
+      </Inputs>
+      <AlgorithmSteps>
+        <Step>Scan rows from top to bottom.</Step>
+        <Step>
+          For each row, maintain a list of current circle candidates and previously
+          accepted circles to avoid overlaps.
+        </Step>
+        <Step>
+          At candidate position (x, y), estimate local allowable radius r_max from:
+          - Desired maximum radius (MAX_RADIUS scaled by DETAIL_LEVEL).
+          - Distance to neighboring circle centers minus their radii (no overlap).
+          - Local darkness D(x, y): darker → larger allowed radius.
+        </Step>
+        <Step>
+          If r_max is above a minimum threshold (e.g., r_min based on DETAIL_LEVEL),
+          accept a circle with radius r = min(r_max, r_global_max).
+        </Step>
+        <Step>
+          Continue scanning until image is filled with packed circles.
+        </Step>
+      </AlgorithmSteps>
+      <Outputs>
+        <Output>List of N circles: (x_i, y_i, r_i)</Output>
+      </Outputs>
+    </Method>
+
+    <Method id="circles_less_dense">
+      <Name>Circles (Less Dense)</Name>
+      <Purpose>
+        Another circle packing but with random seeds to vary the pattern and reduce
+        regularity. :contentReference[oaicite:6]{index=6}
+      </Purpose>
+      <AlgorithmSteps>
+        <Step>Randomly sample candidate centers (x, y) over the image.</Step>
+        <Step>Compute allowable radius as in circle_pack; reject overlapping circles.</Step>
+        <Step>Repeat until desired number of circles or max iterations reached.</Step>
+      </AlgorithmSteps>
+    </Method>
+
+    <Method id="random_dither">
+      <Name>Random Dither</Name>
+      <Purpose>
+        Place dots probabilistically according to local darkness (stochastic
+        halftoning). :contentReference[oaicite:7]{index=7}
+      </Purpose>
+      <AlgorithmSteps>
+        <Step>Define a regular sampling grid over the image.</Step>
+        <Step>
+          At each grid cell (x, y), compute prob = f(D(x, y)) (e.g. prob = D).
+        </Step>
+        <Step>
+          Draw u ~ Uniform(0, 1); if u &lt; prob, place a circle of radius r_min at (x, y).
+        </Step>
+      </AlgorithmSteps>
+    </Method>
+
+    <Method id="quadtree">
+      <Name>Quadtree</Name>
+      <Purpose>
+        Subdivide image into tiles until each tile’s total darkness supports roughly
+        one dot, then place a dot in each leaf tile. :contentReference[oaicite:8]{index=8}
+      </Purpose>
+      <AlgorithmSteps>
+        <Step>Start with bounding tile T0 covering entire image.</Step>
+        <Step>
+          For each tile T, compute integrated darkness S(T) = sum_{(x,y) in T} D(x, y).
+        </Step>
+        <Step>
+          If S(T) &gt; threshold (e.g., darkness for more than one dot) and T above
+          minimal size, subdivide T into 4 children (quadtree).
+        </Step>
+        <Step>
+          For leaf tiles, place a circle centered at tile center with radius
+          proportional to sqrt(S(T)) and constrained by MAX_RADIUS.
+        </Step>
+      </AlgorithmSteps>
+    </Method>
+
+    <Method id="grid_dither">
+      <Name>Grid Dither (1D and 2D, Square / Hex)</Name>
+      <Purpose>
+        Perform error-diffusion dithering on regular square or hexagonal grids. :contentReference[oaicite:9]{index=9}
+      </Purpose>
+      <Variants>
+        <Variant>Grid 1D dither (square grid, 1D diffusion)</Variant>
+        <Variant>Grid 2D dither (square grid, full diffusion)</Variant>
+        <Variant>Grid random dither (square grid, stochastic)</Variant>
+        <Variant>Hex 1D dither (hex grid)</Variant>
+        <Variant>Hex 2D dither (hex grid)</Variant>
+        <Variant>Hex random dither (hex grid)</Variant>
+      </Variants>
+      <GenericAlgorithm>
+        <Step>Define lattice (square or hex) of sample positions.</Step>
+        <Step>
+          Traverse lattice in scan order. For each sample, accumulate error from
+          previously quantized neighbors (for error-diffusion variants).
+        </Step>
+        <Step>
+          Compute effective darkness D_eff = D(x, y) + propagated_error.
+        </Step>
+        <Step>
+          If D_eff above threshold, place a dot (circle) at that lattice point and
+          propagate quantization error to neighbors (for non-random variants).
+        </Step>
+      </GenericAlgorithm>
+    </Method>
+  </PointArrangement>
+
+  <!-- ===================================================================== -->
+  <!-- PATTERN GENERATION (PATTERN STYLES)                                  -->
+  <!-- ===================================================================== -->
+  <PatternGeneration>
+    <Description>
+      Given an ordered or unordered set of points (and their radii), generate
+      drawing primitives: points, circles, lines, space-filling paths, trees,
+      meshes, etc. :contentReference[oaicite:10]{index=10}
+    </Description>
+
+    <Pattern id="dots">
+      <Name>Dots</Name>
+      <Input>Circles: (x_i, y_i, r_i)</Input>
+      <Algorithm>
+        <Step>For each circle, draw a filled disk centered at (x_i, y_i) with radius r_i.</Step>
+      </Algorithm>
+    </Pattern>
+
+    <Pattern id="circles">
+      <Name>Circles</Name>
+      <Algorithm>
+        <Step>For each circle, draw an outline (stroke only) with radius r_i.</Step>
+      </Algorithm>
+    </Pattern>
+
+    <Pattern id="tilted_lines">
+      <Name>Tilted Lines</Name>
+      <Purpose>
+        Represent each point as a short line segment whose orientation is aligned
+        with local image gradients (like oriented strokes). :contentReference[oaicite:11]{index=11}
+      </Purpose>
+      <Algorithm>
+        <Step>
+          Compute gradient field (Gx, Gy) via Sobel filters or similar on I(x, y).
+        </Step>
+        <Step>For each point center (x, y), extract local gradient vector G.</Step>
+        <Step>
+          Map gradient direction to line orientation (e.g., perpendicular to
+          gradient or aligned with it, depending on design).
+        </Step>
+        <Step>
+          Set line length proportional to r_i or local darkness.
+        </Step>
+        <Step>
+          Construct line segment endpoints (x1, y1), (x2, y2) centered on (x, y)
+          with chosen orientation and length.
+        </Step>
+      </Algorithm>
+    </Pattern>
+
+    <Pattern id="scanning_path">
+      <Name>Scanning Path</Name>
+      <Algorithm>
+        <Step>
+          Define a back-and-forth scan order over the image (e.g., serpentine rows).
+        </Step>
+        <Step>
+          Sample or connect points encountered along the scan, forming a single
+          polyline path.
+        </Step>
+      </Algorithm>
+    </Pattern>
+
+    <Pattern id="hilbert_path">
+      <Name>Hilbert Path</Name>
+      <Purpose>
+        Use a discrete Hilbert curve as a space-filling ordering of points. :contentReference[oaicite:12]{index=12}
+      </Purpose>
+      <Algorithm>
+        <Step>
+          Normalize each point’s coordinates to [0, 1]^2 and embed into closest
+          Hilbert grid of order k (2^k × 2^k).
+        </Step>
+        <Step>
+          For each point, compute its Hilbert index H(x, y).
+        </Step>
+        <Step>
+          Sort points by H and connect them in that order as a polyline.
+        </Step>
+      </Algorithm>
+    </Pattern>
+
+    <Pattern id="greedy_path">
+      <Name>Greedy Path</Name>
+      <Purpose>
+        Build a one-way path through all points using a nearest-neighbor heuristic. :contentReference[oaicite:13]{index=13}
+      </Purpose>
+      <Algorithm>
+        <Step>Choose a starting point (e.g., left-most or random).</Step>
+        <Step>
+          At each step, select the nearest unused point (Euclidean distance)
+          and append a segment from current to chosen point.
+        </Step>
+        <Step>Repeat until all points are used, forming a single path.</Step>
+      </Algorithm>
+    </Pattern>
+
+    <Pattern id="greedy_loop">
+      <Name>Greedy Loop</Name>
+      <Purpose>
+        Build a loop (closed path) by greedy insertion: insert new points at positions
+        that minimally increase total length. :contentReference[oaicite:14]{index=14}
+      </Purpose>
+      <Algorithm>
+        <Step>Start from a small cycle (2–3 points).</Step>
+        <Step>
+          For each unused point p:
+          - For every edge (a, b) in current loop, compute extra length if p
+            is inserted between a and b.
+          - Insert p where added length is minimal.
+        </Step>
+        <Step>
+          Continue until all points are inserted; ensure closure of the loop.
+        </Step>
+      </Algorithm>
+    </Pattern>
+
+    <Pattern id="min_tree">
+      <Name>Minimum Spanning Tree (Min Tree)</Name>
+      <Purpose>
+        Connect points using a minimum spanning tree (MST) to minimize total edge
+        length while connecting all points. :contentReference[oaicite:15]{index=15}
+      </Purpose>
+      <Algorithm>
+        <Step>
+          Construct a graph with nodes = points; edges weighted by distances.
+          Practically, use spatial pruning (e.g., k-NN graph, Delaunay neighbors)
+          to avoid O(N²) edges.
+        </Step>
+        <Step>Run Prim’s or Kruskal’s MST algorithm.</Step>
+        <Step>Use MST edges as line segments for drawing.</Step>
+      </Algorithm>
+    </Pattern>
+
+    <Pattern id="voronoi">
+      <Name>Voronoi Diagram</Name>
+      <Algorithm>
+        <Step>
+          Compute Voronoi cells for all points (via Fortune’s algorithm or library).
+        </Step>
+        <Step>
+          For each cell, draw its boundary edges (clipped to image bounds).
+        </Step>
+      </Algorithm>
+    </Pattern>
+
+    <Pattern id="delaunay">
+      <Name>Delaunay Triangulation</Name>
+      <Algorithm>
+        <Step>
+          Compute Delaunay triangulation for all points (dual of Voronoi).
+        </Step>
+        <Step>Draw triangle edges as line segments.</Step>
+      </Algorithm>
+    </Pattern>
+
+    <Pattern id="nearest_pts">
+      <Name>Nearest Points</Name>
+      <Purpose>
+        For each point, connect to its k nearest neighbors (k=3 in the original
+        tool). :contentReference[oaicite:16]{index=16}
+      </Purpose>
+      <Algorithm>
+        <Step>For each point p_i, compute distances to all other points.</Step>
+        <Step>Select k nearest, and draw line segments from p_i to each.</Step>
+        <Step>
+          Optionally deduplicate edges (i→j, j→i) by storing them in a set.
+        </Step>
+      </Algorithm>
+    </Pattern>
+  </PatternGeneration>
+
+  <!-- ===================================================================== -->
+  <!-- PATH OPTIMIZATION                                                     -->
+  <!-- ===================================================================== -->
+  <PathOptimization>
+    <Description>
+      Reorder segments or points to reduce pen travel (air moves) or total path
+      length for plotting/plotter-friendly output. The original tool supports
+      one-shot optimization and continuous “keep optimizing”. :contentReference[oaicite:17]{index=17}
+    </Description>
+
+    <Inputs>
+      <Input>Set of drawable primitives (points or line segments).</Input>
+      <Input>Existing path ordering (optional).</Input>
+    </Inputs>
+
+    <Operations>
+      <Operation id="show_pen_path">
+        <Description>
+          Compute and display the full travel path including “pen up” moves between
+          disconnected components (visualization step only).
+        </Description>
+      </Operation>
+      <Operation id="optimize_once">
+        <Description>
+          Apply a heuristic (e.g. 2-opt, nearest insertion, or swapping segments)
+          to reduce path length or air-travel distance.
+        </Description>
+        <Algorithm>
+          <Step>Represent current drawing as ordered list of points/segments.</Step>
+          <Step>
+            Propose local changes (swap two segments, reverse sub-path, move a segment).
+          </Step>
+          <Step>
+            Accept change if it reduces total path length; otherwise revert.
+          </Step>
+        </Algorithm>
+      </Operation>
+      <Operation id="keep_optimizing">
+        <Description>
+          Repeatedly apply optimization steps until convergence or user stop.
+        </Description>
+      </Operation>
+      <Operation id="remove_hidden_points">
+        <Description>
+          Permanently drop points/segments that are currently hidden by SIZE_CUTOFF
+          or other filters, so they no longer appear in optimization or exported
+          paths. :contentReference[oaicite:18]{index=18}
+        </Description>
+      </Operation>
+    </Operations>
+  </PathOptimization>
+
+  <!-- ===================================================================== -->
+  <!-- APPEARANCE AND FILTERING                                             -->
+  <!-- ===================================================================== -->
+  <AppearanceAndFiltering>
+    <Parameters>
+      <Parameter name="INK_MODE">
+        <Value>BLACK_ON_WHITE</Value>
+        <Value>WHITE_ON_BLACK</Value>
+        <Description>
+          Invert background and foreground to simulate black ink on white or vice
+          versa. :contentReference[oaicite:19]{index=19}
+        </Description>
+      </Parameter>
+      <Parameter name="SIZE_CUTOFF" type="float" default="1.0">
+        <Description>
+          Threshold relative to point radius or segment importance. Elements with
+          “size” above or below this cutoff can be hidden (but not removed) to
+          emphasize foreground and hide background noise. :contentReference[oaicite:20]{index=20}
+        </Description>
+      </Parameter>
+      <Parameter name="LINE_WIDTH" type="float" default="1.0">
+        <Description>
+          Stroke width multiplier for lines and dots. Larger values create darker,
+          heavier marks, especially in shadows. :contentReference[oaicite:21]{index=21}
+        </Description>
+      </Parameter>
+      <Parameter name="SHOW_IMAGE" type="bool" default="false">
+        <Description>
+          Optionally render the original image behind the pattern as a visual
+          reference. :contentReference[oaicite:22]{index=22}
+        </Description>
+      </Parameter>
+    </Parameters>
+  </AppearanceAndFiltering>
+
+  <!-- ===================================================================== -->
+  <!-- EXPORT / OUTPUT                                                       -->
+  <!-- ===================================================================== -->
+  <ExportAndOutput>
+    <Description>
+      Save halftone patterns as TXT, SVG, or raster images, with time-based naming
+      and optional output-folder selection. :contentReference[oaicite:23]{index=23}
+    </Description>
+    <Operations>
+      <Operation id="save_txt">
+        <Formats>
+          <Format>Dots/Circles: (x, y, radius)</Format>
+          <Format>Lines: (x1, y1, x2, y2)</Format>
+        </Formats>
+        <Description>
+          Export as tab-separated coordinates in drawing order; also save a PNG
+          with same base filename.
+        </Description>
+      </Operation>
+      <Operation id="save_svg">
+        <Description>
+          Export line/circle primitives as SVG paths and circles; also save PNG
+          preview. Filenames are based on current time/date to avoid overwrite. :contentReference[oaicite:24]{index=24}
+        </Description>
+      </Operation>
+      <Operation id="save_image">
+        <Description>
+          Save current canvas view as PNG with chosen resolution.
+        </Description>
+      </Operation>
+      <Operation id="output_folder">
+        <Description>
+          Allow user to specify target directory for TXT/SVG/PNG outputs.
+        </Description>
+      </Operation>
+    </Operations>
+  </ExportAndOutput>
+
+  <!-- ===================================================================== -->
+  <!-- IMPLEMENTATION NOTES                                                  -->
+  <!-- ===================================================================== -->
+  <ImplementationNotes>
+    <OriginalEnvironment>
+      <Language>Processing</Language>
+      <Libraries>
+        <Library>controlP5 (GUI)</Library>
+        <Library>Custom mesh library (for mesh-based operations)</Library>
+      </Libraries>
+      <Setup>
+        Install Processing, add controlP5, add mesh library under
+        Processing/libraries, then put source and a default image (rhino.jpg) in a
+        sketch folder. :contentReference[oaicite:25]{index=25}
+      </Setup>
+    </OriginalEnvironment>
+    <PortingHints>
+      <TargetLanguages>
+        <Language>Python (NumPy, SciPy, Shapely / CGAL bindings)</Language>
+        <Language>TypeScript/JS (Canvas/SVG, D3, libraries for Voronoi/Delaunay)</Language>
+      </TargetLanguages>
+      <KeyAbstractions>
+        <Abstraction>Point: x, y, radius, local darkness</Abstraction>
+        <Abstraction>Pattern: collection of primitives (points, segments, polygons)</Abstraction>
+        <Abstraction>Path: ordered sequence of points/segments with length metric</Abstraction>
+      </KeyAbstractions>
+      <Recommendation>
+        Implement each PointArrangement.Method and PatternGeneration.Pattern as
+        independent, composable functions that accept/return simple data structures
+        (lists of points / segments). Then chain them according to this XML.
+      </Recommendation>
+    </PortingHints>
+  </ImplementationNotes>
+</HalftonePALComputationalDescription>

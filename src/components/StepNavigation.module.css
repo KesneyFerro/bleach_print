@@ -1,0 +1,121 @@
+.nav {
+  background-color: var(--color-white);
+  border-right: 1px solid var(--color-border);
+}
+
+.navDesktop {
+  width: 260px;
+  padding: var(--spacing-xl);
+  min-height: 100vh;
+  position: sticky;
+  top: 0;
+}
+
+.navMobile {
+  padding: var(--spacing-md) var(--spacing-lg);
+  border-bottom: 1px solid var(--color-border);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.title {
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-primary);
+  margin-bottom: var(--spacing-2xl);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.stepsMobile {
+  display: flex;
+  gap: var(--spacing-sm);
+  min-width: min-content;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md);
+  border-radius: var(--radius);
+  border: none;
+  background-color: transparent;
+  cursor: pointer;
+  transition: all var(--transition-base);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
+  text-align: left;
+  width: 100%;
+}
+
+.stepMobile {
+  flex-shrink: 0;
+  padding: var(--spacing-sm) var(--spacing-lg);
+  border-radius: 20px;
+  font-size: var(--font-size-small);
+  white-space: nowrap;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-white);
+  width: auto;
+}
+
+.step:hover {
+  background-color: var(--color-background);
+}
+
+.stepMobile:hover {
+  border-color: var(--color-accent);
+}
+
+.stepActive {
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.stepActiveMobile {
+  background-color: var(--color-accent);
+  color: var(--color-white);
+  border-color: var(--color-accent);
+}
+
+.stepNumber {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background-color: var(--color-border);
+  color: var(--color-text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-small);
+  flex-shrink: 0;
+  transition: all var(--transition-base);
+}
+
+.stepActive .stepNumber {
+  background-color: var(--color-accent);
+  color: var(--color-white);
+}
+
+.stepLabel {
+  flex: 1;
+}
+
+@media (max-width: 1023px) {
+  .navDesktop {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .navMobile {
+    display: none;
+  }
+}
